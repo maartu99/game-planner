@@ -598,7 +598,10 @@ function makeLocalStore() {
       const names = {}, unames = {}, avail = {}, emails = {}, phones = {};
       const over = {};
       for (const m of g.members) { const x = db.users[m] || {}; over[m] = (x.over || {})[gid] || {}; names[m] = x.name || "?"; unames[m] = x.username || ""; avail[m] = x.days || {}; emails[m] = x.email || ""; phones[m] = x.phone || ""; }
-      groups[gid] = { ...g, names, unames, emails, phones, avail, over, sessions: g.sessions || {}, proposals: g.proposals || {} };
+      // Come nel cloud: ogni membro pubblica i giorni in cui è impegnato in altri gruppi
+      const busy = {}, today = todayStr();
+      for (const m of g.members) { busy[m] = {}; for (const [og, gg] of Object.entries(db.groups)) if (gg.members.includes(m)) for (const s of Object.values(gg.sessions || {})) if (s.date >= today && (s.rsvps || {})[m] !== "no" && !busy[m][s.date]) busy[m][s.date] = og; }
+      groups[gid] = { ...g, names, unames, emails, phones, avail, over, busy, sessions: g.sessions || {}, proposals: g.proposals || {} };
     }
     const invs = Object.entries(db.invitations || {}).map(([id, x]) => ({ id, ...x }));
     listener({ me, groups, invIn: me ? invs.filter(x => x.to === uid) : [], invOut: me ? invs.filter(x => x.by === uid) : [], authState: me ? "ready" : "signedOut", demoUsers: Object.entries(db.users).map(([id, x]) => ({ id, name: x.name })) });
@@ -746,7 +749,7 @@ async function makeFirebaseStore(cfg) {
   const db = F.getFirestore(app);
   let listener = () => {}, uid = null, email = "", authState = "loading", meDoc = null, provider = "password";
   let base = []; const per = {}; const raw = {}; let invIn = [], invOut = [];
-  const unameSynced = new Set();
+  const unameSynced = new Set(), busySent = {};
   const emit = () => {
     // Una volta per gruppo: scrive il proprio username nel gruppo (serve a chi ha già un gruppo)
     if (uid && meDoc?.username) for (const [gid, r] of Object.entries(raw)) {
@@ -754,19 +757,35 @@ async function makeFirebaseStore(cfg) {
       unameSynced.add(gid);
       F.updateDoc(F.doc(db, "groups", gid), { ["unames." + uid]: meDoc.username }).catch(e => console.error(e));
     }
+    // Giorni in cui sono già impegnato in una sessione confermata: li scrivo nella mia
+    // disponibilità di ogni gruppo, così li vedono anche i membri che non sono in quel gruppo
+    if (uid && Object.values(raw).every(r => r.doc && r._sessions && r._busy)) {
+      const today = todayStr(), mine = {};
+      for (const [gid, r] of Object.entries(raw)) for (const s of Object.values(r.sessions || {}))
+        if (s.date >= today && (s.rsvps || {})[uid] !== "no" && !mine[s.date]) mine[s.date] = gid;
+      const want = JSON.stringify(Object.keys(mine).sort().map(k => [k, mine[k]]));
+      for (const [gid, r] of Object.entries(raw)) {
+        if (!r.doc || !r.busy || busySent[gid] === want) continue;
+        const cur = r.busy[uid] || {};
+        if (JSON.stringify(Object.keys(cur).sort().map(k => [k, cur[k]])) === want) { busySent[gid] = want; continue; }
+        busySent[gid] = want;
+        F.updateDoc(F.doc(db, "groups", gid, "availability", uid), { busy: mine }).catch(e => console.error(e));
+      }
+    }
     const groups = {};
-    for (const [gid, r] of Object.entries(raw)) if (r.doc) groups[gid] = { prefs: {}, names: {}, unames: {}, emails: {}, phones: {}, admins: [r.doc.createdBy], ...r.doc, avail: r.avail, over: r.over || {}, sessions: r.sessions, proposals: r.proposals };
+    for (const [gid, r] of Object.entries(raw)) if (r.doc) groups[gid] = { prefs: {}, names: {}, unames: {}, emails: {}, phones: {}, admins: [r.doc.createdBy], ...r.doc, avail: r.avail, over: r.over || {}, busy: r.busy || {}, sessions: r.sessions, proposals: r.proposals };
     listener({ authState, authEmail: email, groups, invIn, invOut, me: authState === "ready" && meDoc ? { uid, email, provider, days: {}, games: [], seenAt: 0, ...meDoc, email } : null });
   };
   const onErr = e => { console.error(e); emit(); };
   const dropGroup = g => { (per[g] || []).forEach(u => u()); delete per[g]; delete raw[g]; };
   const stopAll = () => { base.forEach(u => u()); base = []; Object.keys(per).forEach(dropGroup); Object.keys(raw).forEach(g => delete raw[g]); meDoc = null; invIn = []; invOut = []; };
-  const sub = (g, name, key, map) => F.onSnapshot(F.collection(db, "groups", g, name), s => { const o = {}; s.forEach(d => { o[d.id] = map(d.data()); }); if (raw[g]) { raw[g][key] = o; emit(); } }, onErr);
+  const sub = (g, name, key, map) => F.onSnapshot(F.collection(db, "groups", g, name), s => { const o = {}; s.forEach(d => { o[d.id] = map(d.data()); }); if (raw[g]) { raw[g][key] = o; raw[g]["_" + key] = 1; emit(); } }, onErr);
   function watchGroup(g) {
     if (per[g]) return;
     per[g] = [
       sub(g, "availability", "avail", d => d.days || {}),
       sub(g, "availability", "over", d => d.over || {}),
+      sub(g, "availability", "busy", d => d.busy || {}),
       sub(g, "sessions", "sessions", d => ({ rsvps: {}, ...d })),
       sub(g, "proposals", "proposals", d => d),
     ];
@@ -1064,10 +1083,16 @@ function busyOn(d, exceptGid) {
 }
 function evalGroup(g, d) {
   const busy = busyOn(d, g.id);
-  const st = g.members.map(u => ({ u, name: nameIn(g, u), v: busy[u] ? "busy" : (dayOf(g, u, d) || null), busyG: busy[u] })).sort((a, b) => byNameStr(a.name, b.name));
-  const yes = st.filter(x => x.v === "yes").length, maybe = st.filter(x => x.v === "maybe").length, n = need(g);
+  // Impegni che gli altri hanno in gruppi dove io non sono: so solo che sono impegnati
+  for (const u of g.members) {
+    const og = u !== S.me.uid && !busy[u] && (g.busy?.[u] || {})[d];
+    if (og && og !== g.id) busy[u] = S.groups[og]?.name || "-";
+  }
+  const st = g.members.map(u => ({ u, name: nameIn(g, u), v: busy[u] ? "busy" : (dayOf(g, u, d) || null), ans: dayOf(g, u, d) || null, busyG: busy[u] })).sort((a, b) => byNameStr(a.name, b.name));
+  // Chi è impegnato in un altro gioco resta in viola, ma conta con la sua risposta (gli orari possono non sovrapporsi)
+  const yes = st.filter(x => x.ans === "yes").length, maybe = st.filter(x => x.ans === "maybe").length, n = need(g);
   const status = yes >= n ? "ok" : yes + maybe >= n ? "maybe" : "none";
-  const av = st.filter(x => x.v === "yes" || x.v === "maybe");
+  const av = st.filter(x => x.ans === "yes" || x.ans === "maybe");
   const media = av.length ? av.reduce((a, x) => a + prefOf(g, x.u), 0) / av.length : 0;
   return { g, st, yes, maybe, need: n, M: g.members.length, status, media };
 }
@@ -1653,7 +1678,7 @@ const ROW_ST = { ok: ["Ci sono tutti quelli che servono", "c-mint"], maybe: ["Po
 function memberChip(x) {
   if (x.v === "yes") return `<span class="chip c-green">${esc(x.name)}</span>`;
   if (x.v === "maybe") return `<span class="chip c-peach">${esc(x.name)} (${L("forse", "maybe")})</span>`;
-  if (x.v === "busy") return `<span class="chip c-lav">${esc(x.name)} (${L("gioca a", "plays")} ${esc(x.busyG)})</span>`;
+  if (x.v === "busy") return `<span class="chip c-lav">${esc(x.name)} (${x.busyG === "-" ? L("già impegnato", "already busy") : L("gioca a", "plays") + " " + esc(x.busyG)})</span>`;
   if (x.v === "no") return `<span class="chip c-err">${esc(x.name)}</span>`;
   return `<span class="chip c-grey">${esc(x.name)} (?)</span>`;
 }
@@ -2025,7 +2050,7 @@ function renderModal() {
       ${twoBtns(cancelBtn(), `<button class="btn p" data-action="usePaste">Continua</button>`)}`;
   } else if (M.type === "f4") {
     const n = night(M.date, "all"), myV = (S.me.days || {})[M.date];
-    const myGameSeg = myV === "no" || !S.me.uid ? null : e => e.g.members.includes(S.me.uid) && !e.st.find(x => x.u === S.me.uid && x.v === "busy") ? `<div class="stack g4"><span class="t12" style="font-weight:700">${L("Tu per", "You for")} ${esc(e.g.game)}</span>${answersSeg(dayOf(e.g, S.me.uid, M.date), "setGameDay", `data-g="${e.g.id}" data-date="${M.date}"`, ["Sì", "Forse", "No"])}</div>` : "";
+    const myGameSeg = myV === "no" || !S.me.uid ? null : e => e.g.members.includes(S.me.uid) ? `<div class="stack g4"><span class="t12" style="font-weight:700">${L("Tu per", "You for")} ${esc(e.g.game)}</span>${answersSeg(dayOf(e.g, S.me.uid, M.date), "setGameDay", `data-g="${e.g.id}" data-date="${M.date}"`, ["Sì", "Forse", "No"])}</div>` : "";
     inner = `<h3>${longDate(M.date, true)}</h3>
       ${n.confirmed.length ? `<div class="stack g6"><span class="caps">CONFERMATE</span>${n.confirmed.map(x => `<button class="conf-item sky" data-action="openEv" data-g="${x.g.id}" data-s="${x.sid}">${esc(x.g.game)} ${L("con", "with")} ${esc(x.g.name)}${L(" alle ", " at ")}${esc(x.s.time || DEFAULT_TIME)}${x.s.location ? " · " + esc(x.s.location) : ""}</button>`).join("")}</div>` : ""}
       ${allProposals().filter(x => x.p.date === M.date).length ? `<div class="stack g8"><span class="caps">${L("PROPOSTE", "PROPOSALS")}</span>${allProposals().filter(x => x.p.date === M.date).map(x => renderProposal(x, true)).join("")}</div>` : ""}
