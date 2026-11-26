@@ -59,7 +59,7 @@ async function notify(key, uids, build, cat) {
 }
 
 // ---- regole come nell'app
-const need = g => g.rule === "min" ? Math.max(2, +g.min || 2) : Math.max(2, (g.members || []).length);
+const need = g => g.rule === "min" ? Math.max(1, +g.min || 2) : Math.max(2, (g.members || []).length);
 function rsvpOf(avail, s, u) {
   const a = avail[u] || {}, base = (a.days || {})[s.date];
   if (base === "no") return "no";

@@ -1041,9 +1041,9 @@ const adminsOf = g => (g.admins && g.admins.length ? g.admins : [g.createdBy]).f
 const isAdmin = (g, u = S.me.uid) => !!g && adminsOf(g).includes(u);
 // Minimo di giocatori per giocare: un numero fisso scelto dall'admin.
 // (I vecchi gruppi "solo se ci sono tutti" usano i membri attuali finché un admin non li aggiorna.)
-const need = g => g.rule === "min" ? Math.max(2, +g.min || 2) : Math.max(2, g.members.length);
+const need = g => g.rule === "min" ? Math.max(1, +g.min || 2) : Math.max(2, g.members.length);
 const incomplete = g => g.members.length < need(g);
-const ruleText = g => L(`Si gioca con almeno ${need(g)} giocatori`, `Plays with at least ${need(g)} players`);
+const ruleText = g => need(g) === 1 ? L("Si gioca anche in solitario", "Can be played solo") : L(`Si gioca con almeno ${need(g)} giocatori`, `Plays with at least ${need(g)} players`);
 const missingText = g => L(`Servono almeno ${need(g)} giocatori, siete in ${g.members.length}. Invita gli altri.`, `At least ${need(g)} players needed, you are ${g.members.length}. Invite the others.`);
 const byName = (g, list) => [...list].sort((a, b) => byNameStr(nameIn(g, a), nameIn(g, b)));
 const myGames = () => [...new Set([...(S.me.games || []), ...groupList().map(g => g.game)])].filter(Boolean).sort(byNameStr);
@@ -2031,7 +2031,7 @@ function renderModal() {
       <div class="lbl"><span class="row between">Gioco<span class="row" style="gap:3px;color:var(--primary-d);cursor:pointer" data-action="openGames">${ic("edit", "s16")}Gestisci giochi</span></span>
         <select id="gGameSel" class="in" data-change="gGameSel"><option value="">Scegli un gioco</option>${games.map(x => `<option value="${esc(x)}" ${gameSel === x ? "selected" : ""}>${esc(x)}</option>`).join("")}<option value="__new" ${gameSel === "__new" ? "selected" : ""}>+ Aggiungi nuovo</option></select></div>
       ${gameSel === "__new" ? `<label class="lbl">Nome del nuovo gioco<input id="gGame" data-keep class="in" placeholder="Es. Pathfinder" value="${esc(M.newName || "")}"></label>` : ""}
-      <label class="lbl">Minimo di giocatori per giocare<select id="gMin" class="in" data-change="gMin">${["2", "3", "4", "5", "6", "7", "8", "9", "10"].map(n => `<option ${n === min ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+      <label class="lbl">Minimo di giocatori per giocare<select id="gMin" class="in" data-change="gMin">${["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"].map(n => `<option ${n === min ? "selected" : ""}>${n}</option>`).join("")}</select></label>
       <p class="t12 muted" style="margin-top:-6px">${L("Una sessione compare tra quelle possibili quando almeno questo numero di giocatori ha detto SI. L'admin può comunque confermare una sessione anche con meno persone.", "A session shows as possible when at least this many players said YES. An admin can still confirm a session with fewer people.")}</p>
       <div class="lbl"><span>${L("Colore del gruppo", "Group color")}</span><div class="stack g8">${[GFAM.slice(0, 7), GFAM.slice(7)].map(blk => [1, 2].map(k => `<div class="swatches">${blk.map(f => `<button class="${f[k]} ${f[k] === M.color ? "on" : ""}" data-action="pickColor" data-v="${f[k]}" aria-label="${f[0]} ${k === 1 ? L("scuro", "dark") : L("chiaro", "light")}"></button>`).join("")}</div>`).join("")).join("")}</div></div>
       <div class="lbl"><span class="row between">${L("Icona del gruppo", "Group icon")}<span class="${M.color}" style="display:flex;padding:5px;border-radius:50%;background:var(--gc)">${gMed({ name: val("gName") || M.nameDraft || g?.name || "?", icon: M.icon, letter: M.letter }, 40)}</span></span>
