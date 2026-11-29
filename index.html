@@ -457,7 +457,9 @@ input[type=date].in::-webkit-calendar-picker-indicator{margin-left:auto}
 .dpill.yes{background:#1b6d4f;color:#fff}.dpill.maybe{background:var(--orange);color:var(--orange-t)}.dpill.no{background:var(--err-bg);color:var(--err-t)}
 
 /* finestre */
-.scrim{position:fixed;inset:0;background:var(--scrim);z-index:70;animation:gpFade .2s}
+html.lock,html.lock body{overflow:hidden;overscroll-behavior:none}
+.sheet,.dialog{overscroll-behavior:contain}
+.scrim{touch-action:none;position:fixed;inset:0;background:var(--scrim);z-index:70;animation:gpFade .2s}
 .sheet{position:fixed;left:0;right:0;bottom:0;margin:0 auto;max-width:480px;z-index:71;background:var(--card);border-radius:24px 24px 0 0;padding:10px 16px calc(28px + env(safe-area-inset-bottom));box-shadow:0 -20px 25px -5px rgba(30,36,41,.12);animation:gpUp .25s cubic-bezier(.2,.8,.2,1);max-height:88vh;overflow-y:auto}
 .sheet .grab{width:40px;height:4px;border-radius:9999px;background:var(--soft3);margin:0 auto 14px}
 .sheet h3{font-size:20px;font-weight:700}
@@ -663,7 +665,7 @@ function makeLocalStore() {
     setAdmin(gid, u, on) { const g = G(gid); g.admins = (g.admins || []).filter(x => x !== u); if (on) g.admins.push(u); save(); },
     deleteGroup(gid) { delete db.groups[gid]; save(); },
     setPref(gid, v) { G(gid).prefs[db.current] = v; save(); },
-    markSeen() { me().seenAt = Date.now(); save(); },
+    markSeen(t) { me().seenAt = t || Date.now(); save(); },
     confirmSession(gid, data, propId) {
       const g = G(gid), ans = (propId && g.proposals?.[propId]?.answers) || {};
       g.sessions["s" + id()] = { ...data, createdBy: db.current, confirmedBy: db.current, confirmedAt: Date.now(), rsvps: { ...ans, [db.current]: "yes" } };
@@ -974,7 +976,7 @@ async function makeFirebaseStore(cfg) {
     setAdmin: (gid, u, on) => F.updateDoc(F.doc(db, "groups", gid), { admins: on ? F.arrayUnion(u) : F.arrayRemove(u) }),
     deleteGroup: gid => F.deleteDoc(F.doc(db, "groups", gid)),
     setPref: (gid, v) => F.updateDoc(F.doc(db, "groups", gid), { ["prefs." + uid]: v }),
-    markSeen: () => F.updateDoc(F.doc(db, "users", uid), { seenAt: Date.now() }),
+    markSeen: t => F.updateDoc(F.doc(db, "users", uid), { seenAt: t || Date.now() }),
     async confirmSession(gid, d, propId) {
       const ans = (propId && raw[gid]?.proposals?.[propId]?.answers) || {};
       await F.addDoc(F.collection(db, "groups", gid, "sessions"), { ...d, createdBy: uid, confirmedBy: uid, confirmedAt: Date.now(), rsvps: { ...ans, [uid]: "yes" } });
@@ -1218,6 +1220,20 @@ function gcalLink(g, s) {
 // ---------------------------------------------------------------------
 //  RENDER
 // ---------------------------------------------------------------------
+// iPhone: dopo la tastiera o al ritorno nell'app la barra fissa in basso può restare a metà
+// schermo finché la pagina non si muove. La rimettiamo al fondo dello schermo visibile.
+function fixNav() {
+  const nav = document.querySelector(".nav"), vv = window.visualViewport;
+  if (!nav || !vv) return;
+  const gap = Math.round(vv.height + vv.offsetTop - window.innerHeight);
+  nav.style.transform = gap > 1 ? `translateY(${gap}px)` : "";
+  if (gap > 1) window.scrollTo(window.scrollX, window.scrollY);
+}
+if (window.visualViewport) { visualViewport.addEventListener("resize", fixNav); visualViewport.addEventListener("scroll", fixNav); }
+window.addEventListener("focusout", () => setTimeout(fixNav, 300));
+window.addEventListener("pageshow", fixNav);
+window.addEventListener("orientationchange", () => setTimeout(fixNav, 400));
+
 function render() {
   const keep = {}; let focusId = null, sel = null;
   document.querySelectorAll("[data-keep]").forEach(el => { keep[el.id] = el.value; });
@@ -1227,6 +1243,7 @@ function render() {
   if (ae && ae.id && ae.tagName !== "SELECT" && !/^(date|time|checkbox|radio)$/.test(ae.type || "")) { focusId = ae.id; try { sel = ae.selectionStart; } catch (e) {} }
   if (ae && ae.tagName === "SELECT") ae.blur();
   const sheetScroll = document.querySelector(".sheet")?.scrollTop || 0;
+  document.documentElement.classList.toggle("lock", !!(S.modal || S.menuOpen));
 
   if (S.me && S.me.username && !S.me.tutorialSeen && !S.tutAuto && !S.modal && !S.pendingJoin && !S.ask) { S.tutAuto = true; S.modal = { type: "tut", i: 0 }; }
   if (S.me && S.pendingJoin && !S.modal) {
@@ -1243,6 +1260,7 @@ function render() {
   else if (!S.me.username && !S.skipUser) html = renderUsernameSetup();
   else html = renderApp();
   $("#app").innerHTML = html + (S.me && (S.me.username || S.skipUser) ? renderModal() + renderAsk() : "");
+  fixNav();
 
   for (const [id, v] of Object.entries(keep)) { const el = document.getElementById(id); if (el && el.type !== "file") el.value = v; }
   if (focusId) { const el = document.getElementById(focusId); if (el) { el.focus({ preventScroll: true }); try { if (sel != null) el.setSelectionRange(sel, sel); } catch (e) {} } }
@@ -2855,9 +2873,10 @@ document.addEventListener("click", e => {
     }
     case "enableNotif": Notification.requestPermission().then(p => { render(); if (p === "granted") toast("Avvisi attivati su questo dispositivo."); }); break;
     case "openNotifs": {
-      const unread = notifications().filter(n => n.unread).map(n => n.key);
+      const all = notifications(), unread = all.filter(n => n.unread).map(n => n.key);
       S.menuOpen = false; S.modal = { type: "f8", unread }; render();
-      if (unread.length) run(() => store.markSeen());
+      // Segna lette tutte quelle viste, anche se il telefono di chi le ha create ha l'orologio avanti
+      if (unread.length) run(() => store.markSeen(Math.max(Date.now(), ...all.map(n => +n.at || 0)) + 1));
       break;
     }
 
@@ -2915,6 +2934,7 @@ document.addEventListener("keydown", e => {
     // Aggiornamenti: quando l'app torna in primo piano controlla se c'è una versione nuova e, se c'è, ricarica
     const hadCtrl = !!navigator.serviceWorker.controller; let reloading = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => { if (!hadCtrl || reloading) return; reloading = true; location.reload(); });
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { fixNav(); setTimeout(fixNav, 300); } });
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {}); });
   }
   try { store = FIREBASE_CONFIG ? await makeFirebaseStore(FIREBASE_CONFIG) : makeLocalStore(); }
