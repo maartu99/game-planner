@@ -407,8 +407,8 @@ span.gchip{display:inline-flex;align-items:center;white-space:nowrap}
 .in:focus{border-color:var(--primary);background-color:var(--card)}
 .in.ind:focus{border-color:var(--indigo)}
 textarea.in{padding:10px 12px;resize:none;min-height:0}
-select.in,select.sel{-webkit-appearance:none;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24'%3E%3Cpath fill='%233f4943' d='M7 10l5 5 5-5z'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 8px center;padding-right:32px;cursor:pointer}
-:root[data-theme="dark"] select.in,:root[data-theme="dark"] select.sel{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24'%3E%3Cpath fill='%23b2bec4' d='M7 10l5 5 5-5z'/%3E%3C/svg%3E")}
+select.in,select.sel,button.ddb{-webkit-appearance:none;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24'%3E%3Cpath fill='%233f4943' d='M7 10l5 5 5-5z'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 8px center;padding-right:32px;cursor:pointer}
+:root[data-theme="dark"] select.in,:root[data-theme="dark"] select.sel,:root[data-theme="dark"] button.ddb{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24'%3E%3Cpath fill='%23b2bec4' d='M7 10l5 5 5-5z'/%3E%3C/svg%3E")}
 .sel{height:44px;min-height:44px;width:100%;min-width:0;border:1.5px solid var(--line);border-radius:8px;background-color:var(--card);padding:0 32px 0 8px;font-size:14px;font-weight:700;color:var(--text);outline:none}
 .sel.big{height:48px;font-size:16px;padding-left:12px}
 .sel.small{font-size:13px;font-weight:600}
@@ -459,6 +459,20 @@ input[type=date].in::-webkit-calendar-picker-indicator{margin-left:auto}
 /* finestre */
 html.lock,html.lock body{overflow:hidden;overscroll-behavior:none}
 .sheet,.dialog{overscroll-behavior:contain}
+select.ddn{display:none!important}
+button.ddb{display:flex;align-items:center;gap:8px;text-align:left;font-family:inherit;overflow:hidden}
+button.ddb .ddt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button.ddb .ddt.ph{color:var(--faint);font-weight:500}
+button.ddb:disabled{opacity:.5}
+.ddov{position:fixed;inset:0;z-index:90;touch-action:none}
+.ddpop{position:fixed;z-index:91;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--sh3);padding:6px;overflow-y:auto;overscroll-behavior:contain;animation:gpFade .12s}
+.ddpop button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:6px 10px;border:none;border-radius:10px;background:none;color:var(--text);font-family:inherit;font-size:15px;font-weight:600;text-align:left}
+.ddpop button .ddl{flex:1;min-width:0}
+.ddpop button.on{background:var(--soft);color:var(--primary-d)}
+.ddpop button.on .ck{color:var(--primary-d)}
+.ddpop button .ck{width:20px;flex:none;font-size:20px;visibility:hidden}
+.ddpop button.on .ck{visibility:visible}
+.ddpop button.ph .ddl{color:var(--faint);font-weight:500}
 .bulkmenu{position:absolute;right:0;top:50px;z-index:5;width:220px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--sh3);padding:10px;display:flex;flex-direction:column;gap:6px;animation:gpFade .15s}
 .bulkmenu button{min-height:40px;border:1px solid var(--soft3);border-radius:10px;background:var(--soft);color:var(--text);font-family:inherit;font-size:14px;font-weight:700}
 .bulkmenu button.on-yes{background:#1b6d4f;color:#fff;border-color:transparent}.bulkmenu button.on-no{background:var(--red);color:#fff;border-color:transparent}
@@ -1241,6 +1255,57 @@ window.addEventListener("focusout", () => setTimeout(fixNav, 300));
 window.addEventListener("pageshow", fixNav);
 window.addEventListener("orientationchange", () => setTimeout(fixNav, 400));
 
+// Tendine con il design dell'app: il <select> resta nascosto (la logica continua a leggere
+// il suo valore e il suo evento "change"), sopra mettiamo un pulsante e una lista nostra.
+function ddLabel(sel) { const o = sel.options[sel.selectedIndex]; return o ? o.textContent : ""; }
+function ddBadge(v) { const g = v && S.groups && S.groups[v]; return g ? gBadge(g, 22) : ""; }
+function enhanceSelects() {
+  document.querySelectorAll("select:not(.ddn)").forEach(sel => {
+    sel.classList.add("ddn");
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = (sel.className.replace("ddn", "") + " ddb").trim();
+    if (sel.getAttribute("style")) b.setAttribute("style", sel.getAttribute("style"));
+    b.setAttribute("aria-haspopup", "listbox");
+    if (sel.getAttribute("aria-label")) b.setAttribute("aria-label", sel.getAttribute("aria-label"));
+    b.disabled = sel.disabled;
+    const paint = () => { const v = sel.value; b.innerHTML = `${ddBadge(v)}<span class="ddt ${v === "" ? "ph" : ""}">${esc(ddLabel(sel))}</span>`; };
+    paint(); sel._ddPaint = paint;
+    b.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); openDD(sel, b); });
+    sel.after(b);
+  });
+}
+function closeDD() {
+  document.querySelectorAll(".ddov,.ddpop").forEach(el => el.remove());
+  document.documentElement.classList.toggle("lock", !!(S.modal || S.menuOpen));
+}
+function openDD(sel, b) {
+  closeDD();
+  const r = b.getBoundingClientRect(), vh = window.innerHeight, vw = window.innerWidth;
+  const ov = document.createElement("div"); ov.className = "ddov";
+  ov.addEventListener("click", closeDD);
+  const pop = document.createElement("div"); pop.className = "ddpop"; pop.setAttribute("role", "listbox");
+  pop.innerHTML = [...sel.options].map((o, i) => `<button type="button" role="option" data-i="${i}" class="${i === sel.selectedIndex ? "on" : ""} ${o.value === "" ? "ph" : ""}">${ddBadge(o.value)}<span class="ddl">${esc(o.textContent)}</span><span class="ms ck">check</span></button>`).join("");
+  pop.addEventListener("click", e => {
+    const it = e.target.closest("button[data-i]"); if (!it) return;
+    const i = +it.dataset.i; closeDD();
+    if (i === sel.selectedIndex) return;
+    sel.selectedIndex = i; sel._ddPaint && sel._ddPaint();
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  // Larghezza come il campo (almeno 200px), sotto se c'è spazio, altrimenti sopra
+  const w = Math.min(Math.max(r.width, 200), vw - 16), left = Math.min(Math.max(8, r.left), vw - w - 8);
+  const below = vh - r.bottom - 12, above = r.top - 12, down = below >= 220 || below >= above;
+  const maxH = Math.max(120, Math.min(360, down ? below : above));
+  Object.assign(pop.style, { left: left + "px", width: w + "px", maxHeight: maxH + "px" });
+  if (down) pop.style.top = (r.bottom + 6) + "px"; else pop.style.bottom = (vh - r.top + 6) + "px";
+  document.body.append(ov, pop);
+  document.documentElement.classList.add("lock");
+  pop.querySelector("button.on")?.scrollIntoView({ block: "nearest" });
+}
+document.addEventListener("keydown", e => { if (e.key === "Escape" && document.querySelector(".ddpop")) closeDD(); });
+window.addEventListener("resize", () => { if (document.querySelector(".ddpop")) closeDD(); });
+
 function render() {
   const keep = {}; let focusId = null, sel = null;
   document.querySelectorAll("[data-keep]").forEach(el => { keep[el.id] = el.value; });
@@ -1266,6 +1331,7 @@ function render() {
   else if (!S.me) html = store.demo ? renderDemoLogin() : renderLogin();
   else if (!S.me.username && !S.skipUser) html = renderUsernameSetup();
   else html = renderApp();
+  closeDD();
   $("#app").innerHTML = html + (S.me && (S.me.username || S.skipUser) ? renderModal() + renderAsk() : "");
   fixNav();
 
@@ -1273,6 +1339,7 @@ function render() {
   if (focusId) { const el = document.getElementById(focusId); if (el) { el.focus({ preventScroll: true }); try { if (sel != null) el.setSelectionRange(sel, sel); } catch (e) {} } }
   const sh = document.querySelector(".sheet"); if (sh && sheetScroll) sh.scrollTop = sheetScroll;
   translateDom($("#app"));
+  enhanceSelects();
 }
 
 // Traduzione: i testi fissi sono scritti in italiano e qui si traducono
