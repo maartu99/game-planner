@@ -459,6 +459,9 @@ input[type=date].in::-webkit-calendar-picker-indicator{margin-left:auto}
 /* finestre */
 html.lock,html.lock body{overflow:hidden;overscroll-behavior:none}
 .sheet,.dialog{overscroll-behavior:contain}
+.bulkmenu{position:absolute;right:0;top:50px;z-index:5;width:220px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--sh3);padding:10px;display:flex;flex-direction:column;gap:6px;animation:gpFade .15s}
+.bulkmenu button{min-height:40px;border:1px solid var(--soft3);border-radius:10px;background:var(--soft);color:var(--text);font-family:inherit;font-size:14px;font-weight:700}
+.bulkmenu button.on-yes{background:#1b6d4f;color:#fff;border-color:transparent}.bulkmenu button.on-no{background:var(--red);color:#fff;border-color:transparent}
 .scrim{touch-action:none;position:fixed;inset:0;background:var(--scrim);z-index:70;animation:gpFade .2s}
 .sheet{position:fixed;left:0;right:0;bottom:0;margin:0 auto;max-width:480px;z-index:71;background:var(--card);border-radius:24px 24px 0 0;padding:10px 16px calc(28px + env(safe-area-inset-bottom));box-shadow:0 -20px 25px -5px rgba(30,36,41,.12);animation:gpUp .25s cubic-bezier(.2,.8,.2,1);max-height:88vh;overflow-y:auto}
 .sheet .grab{width:40px;height:4px;border-radius:9999px;background:var(--soft3);margin:0 auto 14px}
@@ -1099,6 +1102,10 @@ function evalGroup(g, d) {
   return { g, st, yes, maybe, need: n, M: g.members.length, status, media };
 }
 function sortEvals(arr) { const r = { ok: 0, maybe: 1, none: 2 }; return arr.sort((a, b) => r[a.status] - r[b.status] || b.yes - a.yes || b.maybe - a.maybe); }
+function dayTargets(k) {
+  const me = S.me.uid, n = night(k, "all");
+  return { games: n.evals.map(e => e.g).filter(g => g.members.includes(me)), props: allProposals().filter(x => x.p.date === k && x.g.members.includes(me)) };
+}
 function night(k, filter) {
   const mine = groupList().filter(g => filter === "all" || g.id === filter);
   const confirmed = allSessions().filter(x => x.s.date === k && mine.some(g => g.id === x.g.id));
@@ -2070,8 +2077,14 @@ function renderModal() {
       ${twoBtns(cancelBtn(), `<button class="btn p" data-action="usePaste">Continua</button>`)}`;
   } else if (M.type === "f4") {
     const n = night(M.date, "all"), myV = (S.me.days || {})[M.date];
-    const myGameSeg = myV === "no" || !S.me.uid ? null : e => e.g.members.includes(S.me.uid) ? `<div class="stack g4"><span class="t12" style="font-weight:700">${L("Tu per", "You for")} ${esc(e.g.game)}</span>${answersSeg(dayOf(e.g, S.me.uid, M.date), "setGameDay", `data-g="${e.g.id}" data-date="${M.date}"`, ["Sì", "Forse", "No"])}</div>` : "";
-    inner = `<h3>${longDate(M.date, true)}</h3>
+    // Giochi del giorno a cui posso rispondere io (senza sessione già confermata) e proposte di quel giorno
+    const bulk = myV === "no" || !S.me.uid ? { games: [], props: [] } : dayTargets(M.date), bulkN = bulk.games.length;
+    const bulkAll = v => bulk.games.every(g => dayOf(g, S.me.uid, M.date) === v) && bulk.props.every(x => ansOf(x.p, S.me.uid) === v);
+    const bulkBtn = bulkN > 1 ? `<div style="position:relative;flex:none"><button class="bell" data-action="bulkMenu" aria-label="${L("Rispondi a tutti i giochi del giorno", "Answer all games of the day")}">${ic("done_all")}</button>
+      ${M.bulkOpen ? `<div class="bulkmenu"><span class="t12 muted">${L(`Tutti i ${bulkN} giochi del giorno`, `All ${bulkN} games of the day`)}${bulk.props.length ? L(", proposte comprese", ", proposals included") : ""}</span>
+        ${[["yes", L("Tutti Sì", "All Yes")], ["no", L("Tutti No", "All No")]].map(([v, t]) => `<button class="${bulkAll(v) ? "on-" + v : ""}" data-action="bulkDay" data-v="${v}" data-date="${M.date}">${t}</button>`).join("")}</div>` : ""}</div>` : "";
+    const myGameSeg = myV === "no" || !S.me.uid ? null : e => e.g.members.includes(S.me.uid) ? `<div class="stack g4"><span class="t12" style="font-weight:700">${L("Tu per", "You for")} ${esc(e.g.game)}</span>${answersSeg(dayOf(e.g, S.me.uid, M.date), "setGameDay", `data-g="${e.g.id}" data-date="${M.date}"`, ["Sì", "Forse", "No"])}${bulkN > 1 ? `<button class="btn sm" data-action="bulkDay" data-only="${e.g.id}" data-date="${M.date}" style="align-self:flex-start">${L("Solo questo: Sì qui, No agli altri", "Only this: Yes here, No to the rest")}</button>` : ""}</div>` : "";
+    inner = `<div class="row between" style="gap:12px;align-items:center"><h3>${longDate(M.date, true)}</h3>${bulkBtn}</div>
       ${n.confirmed.length ? `<div class="stack g6"><span class="caps">CONFERMATE</span>${n.confirmed.map(x => `<button class="conf-item sky" data-action="openEv" data-g="${x.g.id}" data-s="${x.sid}">${esc(x.g.game)} ${L("con", "with")} ${esc(x.g.name)}${L(" alle ", " at ")}${esc(x.s.time || DEFAULT_TIME)}${x.s.location ? " · " + esc(x.s.location) : ""}</button>`).join("")}</div>` : ""}
       ${allProposals().filter(x => x.p.date === M.date).length ? `<div class="stack g8"><span class="caps">${L("PROPOSTE", "PROPOSALS")}</span>${allProposals().filter(x => x.p.date === M.date).map(x => renderProposal(x, true)).join("")}</div>` : ""}
       <div class="stack g8"><span class="caps">GIOCHI POSSIBILI QUESTO GIORNO</span>
@@ -2789,6 +2802,17 @@ document.addEventListener("click", e => {
       S.modal = null; S.tab = "serate"; S.sFilter = "prop"; S.groupId = null; S.sMonth = date.slice(0, 7);
       run(async () => { await store.createProposal(gid, data); toast(L(`Proposta inviata al gruppo ${gg.name}.`, `Proposal sent to the group ${gg.name}.`)); });
       render(); window.scrollTo(0, 0);
+      break;
+    }
+    case "bulkMenu": if (S.modal) { S.modal.bulkOpen = !S.modal.bulkOpen; render(); } break;
+    case "bulkDay": {
+      // Tutti Sì / Tutti No, oppure "Solo questo" (Sì a un gioco, No agli altri): scrive solo dove la risposta cambia
+      if (S.modal) S.modal.bulkOpen = false;
+      const t = dayTargets(d.date), want = gid => d.only ? (gid === d.only ? "yes" : "no") : d.v;
+      run(() => Promise.all([
+        ...t.games.filter(g => gameDay(g, me, d.date) !== want(g.id)).map(g => store.setGameDay(g.id, d.date, want(g.id))),
+        ...t.props.filter(x => ansOf(x.p, me) !== want(x.g.id)).map(x => store.propAnswer(x.g.id, x.pid, want(x.g.id)))
+      ]));
       break;
     }
     case "setGameDay": { const gg = S.groups[d.g] && getGroup(d.g); if (!gg) break; run(() => store.setGameDay(d.g, d.date, gameDay(gg, me, d.date) === d.v ? null : d.v)); break; }
