@@ -1696,7 +1696,8 @@ const ROW_ST = { ok: ["Ci sono tutti quelli che servono", "c-mint"], maybe: ["Po
 function memberChip(x) {
   if (x.v === "yes") return `<span class="chip c-green">${esc(x.name)}</span>`;
   if (x.v === "maybe") return `<span class="chip c-peach">${esc(x.name)} (${L("forse", "maybe")})</span>`;
-  if (x.v === "busy") return `<span class="chip c-lav">${esc(x.name)} (${x.busyG === "-" ? L("già impegnato", "already busy") : L("gioca a", "plays") + " " + esc(x.busyG)})</span>`;
+  // Il gruppo in cui uno è impegnato lo vede solo lui; gli altri sanno solo che ha un'altra sessione
+  if (x.v === "busy") return `<span class="chip c-lav">${esc(x.name)} (${x.u === S.me.uid && x.busyG !== "-" ? L("gioca con", "plays with") + " " + esc(x.busyG) : L("impegnato in un'altra sessione", "busy in another session")})</span>`;
   if (x.v === "no") return `<span class="chip c-err">${esc(x.name)}</span>`;
   return `<span class="chip c-grey">${esc(x.name)} (?)</span>`;
 }
