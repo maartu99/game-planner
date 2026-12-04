@@ -1090,7 +1090,7 @@ function evalGroup(g, d) {
     const og = u !== S.me.uid && !busy[u] && (g.busy?.[u] || {})[d];
     if (og && og !== g.id) busy[u] = S.groups[og]?.name || "-";
   }
-  const st = g.members.map(u => ({ u, name: nameIn(g, u), v: busy[u] ? "busy" : (dayOf(g, u, d) || null), ans: dayOf(g, u, d) || null, busyG: busy[u] })).sort((a, b) => byNameStr(a.name, b.name));
+  const st = g.members.map(u => ({ u, name: nameIn(g, u), v: busy[u] && !gameDay(g, u, d) && baseDay(g, u, d) !== "no" ? "busy" : (dayOf(g, u, d) || null), ans: dayOf(g, u, d) || null, busyG: busy[u] })).sort((a, b) => byNameStr(a.name, b.name));
   // Chi è impegnato in un altro gioco resta in viola, ma conta con la sua risposta (gli orari possono non sovrapporsi)
   const yes = st.filter(x => x.ans === "yes").length, maybe = st.filter(x => x.ans === "maybe").length, n = need(g);
   const status = yes >= n ? "ok" : yes + maybe >= n ? "maybe" : "none";
@@ -1696,6 +1696,7 @@ const ROW_ST = { ok: ["Ci sono tutti quelli che servono", "c-mint"], maybe: ["Po
 function memberChip(x) {
   if (x.v === "yes") return `<span class="chip c-green">${esc(x.name)}</span>`;
   if (x.v === "maybe") return `<span class="chip c-peach">${esc(x.name)} (${L("forse", "maybe")})</span>`;
+  // Viola solo se per questo gioco non ha dato una risposta sua: se ha scelto Sì, Forse o No si vede quella.
   // Il gruppo in cui uno è impegnato lo vede solo lui; gli altri sanno solo che ha un'altra sessione
   if (x.v === "busy") return `<span class="chip c-lav">${esc(x.name)} (${x.u === S.me.uid && x.busyG !== "-" ? L("gioca con", "plays with") + " " + esc(x.busyG) : L("impegnato in un'altra sessione", "busy in another session")})</span>`;
   if (x.v === "no") return `<span class="chip c-err">${esc(x.name)}</span>`;
